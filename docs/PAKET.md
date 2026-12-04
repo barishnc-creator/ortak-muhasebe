@@ -25,6 +25,7 @@ Tidex Technology'nin ortaklı ortak muhasebe ve operasyon uygulaması + 3D bask�
 
 ## Kararlar ve tercihler (bu işe özel)
 - Para hesabında float yok; veri güvenliği ve kullanım kolaylığı öncelikli.
+- Partner düzeni (4 Ara 2026): partnerin satışından gelen para (katalog fiyatı) kasaya gelir olarak yansır (sipariş değişince kendiliğinden düzelen "Otomatik" satırlar); partnerin kazancını biz öderiz (Partnerler > Ödeme yap, kasadan gider düşer). Partnerden alacak yoktur; eski partner tahsilatları (paid) çift sayılmaz. Tüm geçmiş satışlar yeni düzenle hesaplanır (kullanıcı kararı).
 - Kod değiştirme/PR açma haftalık görevde yok: görev yalnız öneri listesi verir. Değişiklik kullanıcı isteğiyle bu oturumdan yapılır.
 - Açık depo: gizlilik kuralı kesin.
 
