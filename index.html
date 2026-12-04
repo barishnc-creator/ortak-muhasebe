@@ -801,7 +801,7 @@ const gc=m=>m&&N(m.spool)?N(m.price)/N(m.spool):0;
 const pc=p=>{const m=mat(p.mat);return(N(p.gram)*gc(m)+(pmin(p)/60)*N(S.set.hr)+N(p.extra))*(1+N(S.set.fire)/100)};
 const kSold=o=>N(o.sold),kRet=o=>N(o.ret),kAt=o=>o.kons?Math.max(0,N(o.qty)-kSold(o)-kRet(o)):0;
 const oq=o=>o.kons?kSold(o):N(o.qty); // satılmış sayılan adet: konsinyede yalnızca satılanlar
-const otot=o=>oq(o)*N(o.price),orem=o=>otot(o)-N(o.paid);
+const otot=o=>oq(o)*N(o.price),orem=o=>pOrd(o)?0:otot(o)-N(o.paid); // partner siparişinde alacak yok: satış tutarı kasaya girer, partnerin kazancını biz öderiz
 // Hesaba yazılan alacak: sipariş teslim edilmeden müşterinin borcuna geçmez.
 const isDel=o=>o.st===ST[3],odue=o=>isDel(o)?orem(o):0;
 const jobs=o=>S.job.filter(j=>j.ord===o.id),rem=o=>Math.max(0,N(o.qty)-jobs(o).reduce((x,j)=>x+N(j.qty),0));
@@ -873,9 +873,9 @@ function orderRow(o,compact){
 
 // Özet: son 8 haftanın geliri ve bu ayın geçen aya oranı
 function ozetGrafik(){
- const T=td(),w=OZET.weeks(S.tx,T,8),mx=Math.max(1,...w.map(x=>x.kurus));
+ const T=td(),w=OZET.weeks(TX(),T,8),mx=Math.max(1,...w.map(x=>x.kurus));
  const ym=T.slice(0,7),d=new Date(T+'T12:00:00'),pm=new Date(d.getFullYear(),d.getMonth()-1,15),pym=pm.getFullYear()+'-'+String(pm.getMonth()+1).padStart(2,'0');
- const k=m=>S.tx.filter(x=>x.t==='gelir'&&String(x.d).startsWith(m)).reduce((a,x)=>a+Math.round(N(x.amt)*100),0);
+ const k=m=>TX().filter(x=>x.t==='gelir'&&String(x.d).startsWith(m)).reduce((a,x)=>a+Math.round(N(x.amt)*100),0);
  const cur=k(ym),prev=k(pym),r=OZET.ratio(cur,prev),C=2*Math.PI*52,fill=r===null?(cur>0?1:0):Math.min(r,100)/100;
  const lbl=s=>{const [,m,g]=s.split('-');return +g+'.'+m};
  return `<div class="ozg"><div class="card"><div class="ch"><h2>Haftalık gelir</h2><span class="tag t">Son 8 hafta</span></div><div class="wbars">${w.map((x,i)=>`<div class="col${i===w.length-1?' cur':''}" title="${lbl(x.start)} haftası: ${TL(x.kurus/100)}"><div class="b"><i style="height:${x.kurus/mx*100}%;animation-delay:${i*40}ms"></i>${x.kurus?`<em style="bottom:calc(${x.kurus/mx*100}% + 6px)">${new Intl.NumberFormat('tr-TR',{notation:'compact',maximumFractionDigits:1}).format(x.kurus/100)}</em>`:''}</div><small>${i===w.length-1?'Bu hafta':lbl(x.start)}</small></div>`).join('')}</div></div>
@@ -883,7 +883,7 @@ function ozetGrafik(){
 }
 const V_={
 ozet(){
- const ym=td().slice(0,7),t=S.tx.filter(x=>String(x.d).startsWith(ym)),gl=sumT(t,'gelir'),gd=sumT(t,'gider');
+ const ym=td().slice(0,7),t=TX().filter(x=>String(x.d).startsWith(ym)),gl=sumT(t,'gelir'),gd=sumT(t,'gider');
  const al=S.ord.reduce((a,o)=>a+Math.max(0,odue(o)),0),wsum=S.ord.filter(o=>!isDel(o)).reduce((a,o)=>a+otot(o),0),open=S.ord.filter(o=>o.st!==ST[3]);
  const fresh=S.ord.filter(o=>o.st===ST[0]).slice().reverse(),ready=S.ord.filter(o=>o.st===ST[2]);
  const act=S.job.filter(j=>j.st==='Baskıda'),low=S.mat.filter(m=>N(m.g)<LOW);
@@ -940,14 +940,14 @@ plan(){
  `<div class="card"><h2>Planlanmayı bekleyen siparişler</h2><div class="rows">${un.map(o=>`<div class="r"><div class="main"><div class="t">${E(o.cust)}</div><div class="s">${info(o,planMins(o))}</div></div><div class="acts">${btn('planToday','Bugüne ekle',{cls:'s sm',id:o.id})}${dIn(o)}</div></div>`).join('')||empty('Bekleyen sipariş yok','Tüm üretim bekleyen siparişler planda.')}</div></div>`;
 },
 tx(){
- const ms=[...new Set([td().slice(0,7),...S.tx.map(x=>String(x.d).slice(0,7))])].filter(Boolean).sort().reverse();
+ const ms=[...new Set([td().slice(0,7),...TX().map(x=>String(x.d).slice(0,7))])].filter(Boolean).sort().reverse();
  if(UI.txM!=='all'&&!ms.includes(UI.txM))UI.txM=ms[0];
- const inM=S.tx.filter(x=>UI.txM==='all'||String(x.d).startsWith(UI.txM)),gl=sumT(inM,'gelir'),gd=sumT(inM,'gider'),q=lower(UI.txQ);
+ const inM=TX().filter(x=>UI.txM==='all'||String(x.d).startsWith(UI.txM)),gl=sumT(inM,'gelir'),gd=sumT(inM,'gider'),q=lower(UI.txQ);
  const list=inM.filter(x=>(UI.txF==='all'||x.t===UI.txF)&&(!q||lower(x.desc).includes(q))).slice().sort((a,b)=>String(b.d).localeCompare(String(a.d)));
  return head('Kasa','Gelir ve gider kayıtları',btn('newTx','Kayıt ekle',{cls:'p',icon:'plus'}))+
  `<div class="tools"><select class="inp" style="width:auto;height:38px" data-change="txM" aria-label="Dönem">${ms.map(k=>`<option value="${k}"${k===UI.txM?' selected':''}>${mlabel(k)}</option>`).join('')}<option value="all"${UI.txM==='all'?' selected':''}>Tüm zamanlar</option></select><div class="chips">${[['all','Tümü'],['gelir','Gelir'],['gider','Gider']].map(([k,l])=>`<button class="chip" data-act="txF" data-id="${k}" aria-pressed="${UI.txF===k}">${l}</button>`).join('')}</div><label class="search">${IC.search}<span class="sr">Kasada ara</span><input data-input="txQ" value="${E(UI.txQ)}" placeholder="Açıklama ara"></label></div>
  <div class="kpis">${kpi('Gelir',TL(gl),'ok')}${kpi('Gider',TL(gd),'bad')}${kpi('Net',TL(gl-gd),gl-gd>=0?'':'bad',(UI.txM==='all'?'Tüm zamanlar':mlabel(UI.txM))+' · gelir − gider')}</div>
- <div class="card"><div class="rows">${list.map(x=>`<div class="r"><div class="main"><div class="t">${E(x.desc)}</div><div class="s">${fdate(x.d)}${x.by?', '+E(pname2(x.by)):''}</div></div><div class="amt ${x.t==='gelir'?'ok':'bad'}">${x.t==='gelir'?'+':'−'}${TL(x.amt)}</div><div class="acts">${ibtn('editTx',x.id,'edit','Düzenle')}${ibtn('delTx',x.id,'trash','Sil')}</div></div>`).join('')||empty('Bu dönemde kayıt yok')}</div></div>`;
+ <div class="card"><div class="rows">${list.map(x=>`<div class="r"><div class="main"><div class="t">${E(x.desc)}</div><div class="s">${fdate(x.d)}${x.by?', '+E(pname2(x.by)):''}</div></div><div class="amt ${x.t==='gelir'?'ok':'bad'}">${x.t==='gelir'?'+':'−'}${TL(x.amt)}</div><div class="acts">${x.auto?'<span class="tag" title="Partnerin siparişlerinden hesaplanır; siparişi değiştirince kendiliğinden düzelir">Otomatik</span>':ibtn('editTx',x.id,'edit','Düzenle')+ibtn('delTx',x.id,'trash','Sil')}</div></div>`).join('')||empty('Bu dönemde kayıt yok')}</div></div>`;
 },
 prod(){
  const q=lower(UI.prodQ),list=S.prod.filter(p=>!q||lower(p.n+' '+(p.catalogCategory||'')).includes(q));
@@ -975,23 +975,23 @@ partner(){
  const all=partners().slice().sort((a,b)=>a.name.localeCompare(b.name,'tr')),q=lower(UI.paQ);
  const st=pa=>{const os=S.ord.filter(o=>lower(o.cust)===lower(pa.name)),t=os.filter(isDel).reduce((a,o)=>a+otot(o),0),r=os.reduce((a,o)=>a+Math.max(0,odue(o)),0),last=os.map(o=>o.date||'').sort().pop()||'';return {n:os.length,t,r,last,os}};
  const list=all.filter(pa=>!q||lower([pa.name,pa.contact,pa.phone,pa.email,pa.city].join(' ')).includes(q));
- const ym=td().slice(0,7),stats=all.map(st),month=stats.reduce((a,x)=>a+x.os.filter(o=>String(o.date).startsWith(ym)).reduce((b,o)=>b+otot(o),0),0),due=stats.reduce((a,x)=>a+x.r,0),priced=all.reduce((a,pa)=>a+ppOf(pa.id).length,0);
- return head('Partnerler','Ürünlerimizi satan iş ortakları ve her birine verdiğimiz fiyatlar.',btn('newPartner','Partner ekle',{cls:'p',icon:'plus'}))+
- `<div class="kpis">${kpi('Partner',all.length,'',priced+' ürün fiyatı kayıtlı')}${kpi('Bu ay partner siparişi',TL(month))}${kpi('Partnerlerden alacak',TL(due),due>0.004?'bad':'')}</div>
+ const ym=td().slice(0,7),stats=all.map(st),month=stats.reduce((a,x)=>a+x.os.filter(o=>String(o.date).startsWith(ym)).reduce((b,o)=>b+otot(o),0),0),due=all.reduce((a,pa)=>a+Math.max(0,partnerOwedK(pa)),0)/100,priced=all.reduce((a,pa)=>a+ppOf(pa.id).length,0);
+ return head('Partnerler','Ürünlerimizi satan iş ortakları: satış tutarı kasamıza girer, partnerin kazancını biz öderiz.',btn('newPartner','Partner ekle',{cls:'p',icon:'plus'}))+
+ `<div class="kpis">${kpi('Partner',all.length,'',priced+' ürün fiyatı kayıtlı')}${kpi('Bu ay partner siparişi',TL(month))}${kpi('Partnerlere borcumuz',TL(due),due>0.004?'bad':'','Partnerlerin kazancından ödediklerimiz düşülmüş hâli')}</div>
  ${all.length?(()=>{const per=UI.psAll||'all',ms=[...new Set(all.flatMap(partnerMonths))].sort().reverse(),P=all.map(pa=>({pa,...partnerSales(pa,per)})).sort((a,b)=>b.tot.sold-a.tot.sold||b.tot.taken-a.tot.taken),mx=Math.max(...P.map(x=>x.tot.sold),1),T=P.reduce((t,x)=>{['taken','sold','at','amt'].forEach(k=>t[k]+=x.tot[k]);return t},{taken:0,sold:0,at:0,amt:0});
   return `<div class="card"><div class="ch" style="margin:0"><h2 style="margin:0">Partner satışları</h2><select class="inp" style="width:auto;height:36px" data-change="psAll" aria-label="Dönem"><option value="all"${per==='all'?' selected':''}>Tüm zamanlar</option>${ms.map(k=>`<option value="${k}"${k===per?' selected':''}>${mlabel(k)}</option>`).join('')}</select></div>
   <div class="mwrap"><table class="mtab"><thead><tr><th>Partner</th><th>Çeşit</th><th>Aldığı</th><th>Sattığı</th><th>Elinde</th><th class="rev">Tutar</th></tr></thead><tbody>${P.map(x=>`<tr><td style="white-space:normal"><button type="button" data-act="paSales" data-id="${E(x.pa.id)}" style="all:unset;cursor:pointer;font-weight:600;text-decoration:underline;text-decoration-color:var(--line-2);text-underline-offset:3px">${E(x.pa.name)}</button></td><td>${fg(x.kinds)}</td><td>${fg(x.tot.taken)}</td><td><div class="qb">${bar(x.tot.sold,mx)}<b>${fg(x.tot.sold)}</b></div></td><td class="${x.tot.at?'':'z'}" style="${x.tot.at?'color:#F5B544;font-weight:700':''}">${fg(x.tot.at)}</td><td class="rev">${TL(x.tot.amt)}</td></tr>`).join('')}</tbody>
   <tfoot><tr><td>Toplam</td><td></td><td>${fg(T.taken)}</td><td>${fg(T.sold)}</td><td>${fg(T.at)}</td><td class="rev">${TL(T.amt)}</td></tr></tfoot></table></div><p class="note" style="margin:10px 0 0">Partner adına dokunarak ürün ürün dökümünü açın.</p></div>`})():''}
  ${all.length?`<div class="tools"><label class="search">${IC.search}<span class="sr">Partner ara</span><input data-input="paQ" value="${E(UI.paQ)}" placeholder="Partner, yetkili, telefon, şehir ara"></label></div>`:''}
- <div class="grid pgrid">${list.map(pa=>{const x=st(pa),pp=ppOf(pa.id),upd0=pp.map(r=>r.d||'').sort().pop(),ps=partnerSales(pa).tot;
+ <div class="grid pgrid">${list.map(pa=>{const x=st(pa),pp=ppOf(pa.id),upd0=pp.map(r=>r.d||'').sort().pop(),ps=partnerSales(pa).tot,owed=partnerOwedK(pa);
   return `<article class="pc" data-partner="${E(pa.id)}"><div class="bd"><div style="display:flex;gap:12px;align-items:center"><span class="pav">${E(String(pa.name).charAt(0).toLocaleUpperCase('tr-TR'))}</span><div class="nm" style="min-width:0;flex:1">${E(pa.name)}<small>${[pa.contact,pa.phone,pa.city].filter(Boolean).map(E).join(' · ')||'İletişim bilgisi yok'}</small></div>${ibtn('editPartner',pa.id,'edit','Partner bilgilerini düzenle')}</div>
   <div class="pmeta"><span class="tag${pp.length?' g':''}">${pp.length?pp.length+' ürün fiyatlı':'Fiyat listesi boş'}</span>${upd0?`<span class="tag">Fiyatlar ${fdate(upd0)}</span>`:''}${pa.lastSent?`<span class="tag">Liste gönderildi ${fdate(pa.lastSent)}</span>`:''}${pa.catKey&&!pa.catOff?'<span class="tag t">Katalog açık</span>':''}</div>
   ${pp.length?`<div class="ppv">${pp.slice(0,5).map(r=>{const p=prod(r.prod),off=N(p.price)>0?Math.round((1-N(r.price)/N(p.price))*100):0;return `<div><span>${E(niceName(p.n))}</span><b>${TL(r.price)}${off>0?`<small>−%${off}</small>`:''}</b></div>`}).join('')}${pp.length>5?`<div class="more">+${pp.length-5} ürün daha</div>`:''}</div>`:`<p class="note" style="margin:0">Bu partnere hangi ürünü kaça verdiğinizi "Fiyatlar" ile kaydedin.</p>`}
   <div class="fig"><div><small>Aldığı</small><b>${fg(ps.taken)} adet</b></div><div><small>Sattığı</small><b>${fg(ps.sold)} adet</b></div><div><small>${ps.at?'Elinde':'Son sipariş'}</small><b style="${ps.at?'color:#F5B544':''}">${ps.at?fg(ps.at)+' adet':x.last?fdate(x.last):'—'}</b></div></div>
   ${ps.catK?`<div class="fig"><div><small>Katalog fiyatıyla satış</small><b>${TL(ps.catK/100)}</b></div><div><small>Partnerin kazancı</small><b class="${ps.earnK<0?'bad':'ok'}">${TL(ps.earnK/100)}</b></div><div><small>Kazanç oranı</small><b>%${Math.round(ps.earnK*100/ps.catK)}</b></div></div>`:''}
-  <div class="fig"><div><small>Satış tutarı</small><b>${TL(x.t)}</b></div><div><small>Kalan</small><b class="${x.r>0.004?'bad':'ok'}">${TL(x.r)}</b></div><div><small>Ödenen</small><b>${TL(x.t-x.r)}</b></div></div>
+  <div class="fig"><div><small>Ödediğimiz</small><b>${TL(partnerPaidK(pa)/100)}</b></div><div><small>${owed<-0.5?'Partnerin borcu':'Kalan borcumuz'}</small><b class="${owed>0.5?'bad':'ok'}">${TL(Math.abs(owed)/100)}</b></div></div>
   ${pa.note?`<div class="s mu" style="font-size:13px">${E(pa.note)}</div>`:''}
-  <div class="ft">${btn('paSales','Satışlar',{cls:'p sm',icon:'rapor',id:pa.id})}${btn('paPrices','Fiyatlar',{cls:'s sm',icon:'edit',id:pa.id})}${btn('paPdf','Fiyat listesi',{cls:'s sm',icon:'pdf',id:pa.id})}${btn('paOrder','Sipariş gir',{cls:'s sm',icon:'plus',id:pa.id})}${btn('paCat','Katalog',{cls:'s sm',icon:'share',id:pa.id})}<span style="flex:1"></span>${x.r>0.004?ibtn('cusPay',pa.name,'cash','Ödeme al'):''}${navigator.canShare?ibtn('paShare',pa.id,'share','Fiyat listesini paylaş'):''}${ibtn('delPartner',pa.id,'trash','Partneri sil')}</div></div></article>`}).join('')||`<div class="card" style="grid-column:1/-1">${empty(all.length?'Aramaya uyan partner yok':'Henüz partner yok',all.length?'':'Ürünlerinizi satan iş ortaklarını "Partner ekle" ile kaydedin; her birine özel fiyat listesi tutun.')}</div>`}</div>`;
+  <div class="ft">${btn('paSales','Satışlar',{cls:'p sm',icon:'rapor',id:pa.id})}${btn('paPrices','Fiyatlar',{cls:'s sm',icon:'edit',id:pa.id})}${btn('paPdf','Fiyat listesi',{cls:'s sm',icon:'pdf',id:pa.id})}${btn('paOrder','Sipariş gir',{cls:'s sm',icon:'plus',id:pa.id})}${btn('paCat','Katalog',{cls:'s sm',icon:'share',id:pa.id})}<span style="flex:1"></span>${owed>0.5?ibtn('paPay',pa.id,'cash','Ödeme yap'):''}${navigator.canShare?ibtn('paShare',pa.id,'share','Fiyat listesini paylaş'):''}${ibtn('delPartner',pa.id,'trash','Partneri sil')}</div></div></article>`}).join('')||`<div class="card" style="grid-column:1/-1">${empty(all.length?'Aramaya uyan partner yok':'Henüz partner yok',all.length?'':'Ürünlerinizi satan iş ortaklarını "Partner ekle" ile kaydedin; her birine özel fiyat listesi tutun.')}</div>`}</div>`;
 },
 cus(){
  const recs=customerRecords(),q=lower(UI.cusQ),list=recs.filter(c=>!q||lower([c.name,c.phone,c.email,c.address].join(' ')).includes(q));
@@ -1005,15 +1005,15 @@ cus(){
   <div class="ft">${bal>0.004?btn('cusPay','Ödeme al',{cls:'p sm',icon:'cash',id:c.name}):''}${c.id?btn('editCus','Düzenle',{cls:'s sm',icon:'edit',id:c.id}):btn('cardCus','Kart oluştur',{cls:'s sm',icon:'plus',extra:`data-name="${E(c.name)}"`})}<span style="flex:1"></span>${c.id?ibtn('delCus',c.id,'trash','Kartı sil'):''}</div></div></article>`}).join('')||`<div class="card" style="grid-column:1/-1">${empty(recs.length?'Aramaya uyan müşteri yok':'Henüz müşteri yok','Sipariş ekledikçe müşteriler burada otomatik görünür.')}</div>`}</div>`;
 },
 rapor(){
- const cur=td().slice(0,7),ms=[...new Set([cur,...S.tx.map(x=>String(x.d).slice(0,7)),...S.ord.filter(o=>o.date).map(o=>String(o.date).slice(0,7))])].filter(Boolean).sort().reverse();
+ const cur=td().slice(0,7),ms=[...new Set([cur,...TX().map(x=>String(x.d).slice(0,7)),...S.ord.filter(o=>o.date).map(o=>String(o.date).slice(0,7))])].filter(Boolean).sort().reverse();
  if(UI.rp!=='all'&&!ms.includes(UI.rp))UI.rp=cur;
- const inP=d=>UI.rp==='all'||(d&&String(d).startsWith(UI.rp)),tx=S.tx.filter(x=>inP(x.d)),gl=sumT(tx,'gelir'),gd=sumT(tx,'gider'),net=gl-gd;
- let cmp='';if(UI.rp!=='all'){const[y,m]=UI.rp.split('-').map(Number),d0=new Date(y,m-2,1),pk=d0.getFullYear()+'-'+pd2(d0.getMonth()+1),pt=S.tx.filter(x=>String(x.d).startsWith(pk)),pn=sumT(pt,'gelir')-sumT(pt,'gider'),df=net-pn;cmp=`${mlabel(pk)} ayına göre <b class="${df>=0?'ok':'bad'}">${df>=0?'+':''}${TL(df)}</b>`}
+ const inP=d=>UI.rp==='all'||(d&&String(d).startsWith(UI.rp)),tx=TX().filter(x=>inP(x.d)),gl=sumT(tx,'gelir'),gd=sumT(tx,'gider'),net=gl-gd;
+ let cmp='';if(UI.rp!=='all'){const[y,m]=UI.rp.split('-').map(Number),d0=new Date(y,m-2,1),pk=d0.getFullYear()+'-'+pd2(d0.getMonth()+1),pt=TX().filter(x=>String(x.d).startsWith(pk)),pn=sumT(pt,'gelir')-sumT(pt,'gider'),df=net-pn;cmp=`${mlabel(pk)} ayına göre <b class="${df>=0?'ok':'bad'}">${df>=0?'+':''}${TL(df)}</b>`}
  const os=S.ord.filter(o=>UI.rp==='all'||inP(o.date)),und=S.ord.filter(o=>!o.date).length,pa={},ca={};
  os.forEach(o=>{const p=prod(o.prod),rev=otot(o),kar=p?rev-oq(o)*pc(p):null,a=pa[o.prod]=pa[o.prod]||{n:pname(o.prod),q:0,rev:0,kar:0,unk:!p};a.q+=oq(o);a.rev+=rev;a.kar+=kar??0;const c=ca[lower(o.cust)]=ca[lower(o.cust)]||{n:o.cust,rev:0,c:0,q:0};c.rev+=rev;c.c++;c.q+=oq(o)});
  const pl=Object.values(pa).filter(x=>!x.unk).sort((a,b)=>b.kar-a.kar).slice(0,5),cl=Object.values(ca).sort((a,b)=>b.rev-a.rev).slice(0,5);
  const pm=Math.max(...pl.map(x=>Math.abs(x.kar)),0),cm=Math.max(...cl.map(x=>x.rev),0),orev=os.reduce((a,o)=>a+otot(o),0);
- const mk=[];for(let i=5;i>=0;i--){const d0=new Date(new Date().getFullYear(),new Date().getMonth()-i,1),k=d0.getFullYear()+'-'+pd2(d0.getMonth()+1),t=S.tx.filter(x=>String(x.d).startsWith(k));mk.push({k,g:sumT(t,'gelir'),r:sumT(t,'gider')})}
+ const mk=[];for(let i=5;i>=0;i--){const d0=new Date(new Date().getFullYear(),new Date().getMonth()-i,1),k=d0.getFullYear()+'-'+pd2(d0.getMonth()+1),t=TX().filter(x=>String(x.d).startsWith(k));mk.push({k,g:sumT(t,'gelir'),r:sumT(t,'gider')})}
  const mx=Math.max(...mk.map(x=>Math.max(x.g,x.r)),1);
  // Satılan adetler, yeni müşteriler ve partnerler
  const all=UI.rp==='all',pset=new Set(partners().map(p=>lower(p.name))),seen=new Map(),put=(n,d)=>{const k=lower(n);if(!k||!d)return;const c=seen.get(k);if(!c||String(d)<c.d)seen.set(k,{n:String(n).trim(),d:String(d)})};
@@ -1115,7 +1115,7 @@ const filamentLine=o=>{const p=prod(o.prod);if(!p)return '';const need=N(p.gram)
 const jobRow=j=>{const o=S.ord.find(x=>x.id===j.ord);return `<div class="r"><div class="main"><div class="t">${N(j.qty)} × ${E(pname(j.prod))}</div><div class="s">${o?E(o.cust)+' siparişi':'Stok için'}, ${fdate(j.d)}${j.g?', '+fg(j.g)+' g':''}</div></div>${j.st==='Baskıda'?btn('doneJob','Tamamlandı',{cls:'s sm',icon:'check',id:j.id}):'<span class="tag g">Tamamlandı</span>'}<div class="acts">${ibtn('delJob',j.id,'trash','Sil')}</div></div>`};
 function customerRecords(){
  const list=Array.isArray(S.customers)?S.customers:(S.customers=[]),tot={};
- S.ord.forEach(o=>{const k=lower(o.cust);if(!k)return;const c=tot[k]=tot[k]||{t:0,p:0,n:0,w:0,wp:0,wn:0};if(isDel(o)){c.t+=otot(o);c.p+=N(o.paid)}else{c.w+=otot(o);c.wp+=N(o.paid);c.wn++}c.n++});
+ S.ord.forEach(o=>{const k=lower(o.cust);if(!k)return;const c=tot[k]=tot[k]||{t:0,p:0,n:0,w:0,wp:0,wn:0};if(!pOrd(o)){if(isDel(o)){c.t+=otot(o);c.p+=N(o.paid)}else{c.w+=otot(o);c.wp+=N(o.paid);c.wn++}}c.n++});
  const names=new Map();[...list.map(c=>c.name),...S.ord.map(o=>o.cust)].forEach(n=>{n=String(n||'').trim();if(n&&!names.has(lower(n)))names.set(lower(n),n)});
  return [...names.entries()].map(([k,name])=>({...(list.find(c=>lower(c.name)===k)||{}),name,...(tot[k]||{t:0,p:0,n:0,w:0,wp:0,wn:0})})).sort((a,b)=>a.name.localeCompare(b.name,'tr'));
 }
@@ -1367,7 +1367,7 @@ function qCalc(q){
 }
 const partners=()=>Array.isArray(S.partners)?S.partners:(S.partners=[]);
 const pprices=()=>Array.isArray(S.pprices)?S.pprices:(S.pprices=[]);
-const partnerByName=name=>{const k=lower(name);return k?partners().find(p=>lower(p.name)===k):undefined};
+const pOrd=o=>!!o&&(!!o.partner||!!partnerByName(o.cust)),partnerByName=name=>{const k=lower(name);return k?partners().find(p=>lower(p.name)===k):undefined};
 const ppGet=(paId,pid)=>pprices().find(x=>x.partner===paId&&x.prod===pid);
 const hasV=v=>v!=null&&v!=='';
 const ppOf=paId=>pprices().filter(x=>x.partner===paId&&prod(x.prod)&&hasV(x.price)).sort((a,b)=>String(pname(a.prod)).localeCompare(pname(b.prod),'tr'));
@@ -1760,9 +1760,10 @@ function toggleTask(id,d){
    gördüğü fiyat (sp); yoksa partnerin kayıtlı satış fiyatı; o da yoksa ürünün liste fiyatı.
    earnK: partnerin kazancı = catK − sattığı adet × partnere verilen fiyat (kuruş, zararına satışta negatif). */
 const partnerOrders=pa=>S.ord.filter(o=>o.partner===pa.id||lower(o.cust)===lower(pa.name)),kr=v=>Math.round(N(v)*100);
+const partnerCatU=(pa,o)=>{if(o.source==='partner'&&hasV(o.sp))return kr(o.sp);const s=ppGet(pa.id,o.prod)?.sale;return hasV(s)?kr(s):kr(prod(o.prod)?.price)};
 function partnerSales(pa,per='all'){
  const inP=d=>per==='all'||String(d||'').startsWith(per),R={},row=pid=>R[pid]=R[pid]||{prod:pid,taken:0,sold:0,ret:0,at:0,amt:0,end:0,catK:0,earnK:0};
- const catU=o=>{if(o.source==='partner'&&hasV(o.sp))return kr(o.sp);const s=ppGet(pa.id,o.prod)?.sale;return hasV(s)?kr(s):kr(prod(o.prod)?.price)};
+ const catU=o=>partnerCatU(pa,o);
  const sale=(r,o,q)=>{const c=Math.round(q*catU(o));r.catK+=c;r.earnK+=c-Math.round(q*kr(o.price))};
  partnerOrders(pa).forEach(o=>{const r=row(o.prod),u=N(o.price);
   if(o.kons){if(inP(o.date))r.taken+=N(o.qty);(o.kh||[]).forEach(x=>{if(inP(x.d)){r.sold+=N(x.sold);r.ret+=N(x.ret);r.amt+=N(x.sold)*u;sale(r,o,N(x.sold))}});if(per==='all'||per===td().slice(0,7))r.at+=kAt(o)}
@@ -1771,21 +1772,58 @@ function partnerSales(pa,per='all'){
  const tot=rows.reduce((t,r)=>{['taken','sold','ret','at','amt','end','catK','earnK'].forEach(k=>t[k]+=r[k]);return t},{taken:0,sold:0,ret:0,at:0,amt:0,end:0,catK:0,earnK:0});
  return {rows,tot,kinds:rows.filter(r=>r.taken||r.at).length};
 }
+/* Kasaya yansıma: partnerin satışından gelen para (katalog fiyatı) kasaya gelir yazılır; partnerin kazancını biz öderiz.
+   Satırlar siparişlerden türetilir (S.tx'e yazılmaz), böylece sipariş değişince kasa kendiliğinden düzelir.
+   Eski düzende partnerden alınmış tahsilat (o.paid) kasada zaten var; çift sayılmasın diye siparişin ilk satırlarından düşülür.
+   kasaK: kasaya yeni giren (kuruş); catK: katalog tutarı; earnK: partnerin kazancı. */
+function partnerSaleLines(pa){
+ const out=[];
+ partnerOrders(pa).forEach(o=>{
+  const ev=o.kons?(o.kh||[]).map((x,i)=>({k:':'+i,d:x.d,q:N(x.sold)})):[{k:'',d:o.date,q:N(o.qty)}];
+  let paid=kr(o.paid);
+  ev.forEach(e=>{if(!(e.q>0))return;const c=Math.round(e.q*partnerCatU(pa,o)),cut=Math.min(paid,c);paid-=cut;
+   out.push({id:'ps:'+o.id+e.k,d:e.d||o.date||td(),catK:c,kasaK:c-cut,earnK:c-Math.round(e.q*kr(o.price)),pa:pa.id,name:pa.name,q:e.q,prod:o.prod})})});
+ return out;
+}
+const TX=()=>S.tx.concat(partners().flatMap(pa=>partnerSaleLines(pa).filter(l=>l.kasaK>0).map(l=>({id:l.id,d:l.d,t:'gelir',amt:l.kasaK/100,desc:'Partner satışı: '+pa.name+' ('+fg(l.q)+' × '+niceName(pname(l.prod))+')',auto:true}))));
+const partnerPaidK=pa=>S.tx.filter(x=>x.pa===pa.id&&x.t==='gider').reduce((a,x)=>a+kr(x.amt),0),
+ partnerOwedK=pa=>partnerSales(pa).tot.earnK-partnerPaidK(pa); // eksi ise partner bize borçlu
 function partnerMonths(pa){const ms=new Set();partnerOrders(pa).forEach(o=>{if(o.date)ms.add(String(o.date).slice(0,7));(o.kh||[]).forEach(x=>x.d&&ms.add(String(x.d).slice(0,7)))});return [...ms].sort().reverse()}
+function formPartnerPay(id){
+ const pa=byId(partners(),id);if(!pa)return;const owed=partnerOwedK(pa);
+ if(owed<=0)return toast(owed<0?pa.name+' bize borçlu görünüyor; ödeme yapılacak kazanç yok.':pa.name+' için ödenecek kazanç yok.');
+ const earn=partnerSales(pa).tot.earnK,paid=partnerPaidK(pa),hist=S.tx.filter(x=>x.pa===pa.id&&x.t==='gider').sort((a,b)=>String(b.d).localeCompare(String(a.d))).slice(0,5);
+ openDrawer({title:'Partnere ödeme yap',sub:pa.name,submit:'Ödemeyi kaydet',
+  body:`<div class="fg"><div class="w cpsum"><div><small>Partnerin kazancı</small><b>${TL(earn/100)}</b></div><div><small>Ödediğimiz</small><b>${TL(paid/100)}</b></div><div class="k" data-due="${owed/100}"><small>Kalan borcumuz</small><b class="bad">${TL(owed/100)}</b></div></div>
+   <div class="fl w"><label for="f_amt">Ödenen tutar (₺)</label><div style="display:flex;gap:8px"><input id="f_amt" name="amt" type="number" step="any" inputmode="decimal" min="0" required placeholder="0" style="flex:1"><button type="button" class="btn s" data-act="cpAll">Tamamı</button></div><div class="hint">Tutar kasadan gider olarak düşer ve partnerin hesabından düşülür.</div></div>
+   ${fl('date','Tarih',{type:'date',value:td()})}${fsel('method','Ödeme şekli',PAYM.map(x=>[x,x]),'Havale / EFT')}
+   ${fl('pnote','Not',{opt:true,wide:true,ph:'Örn. dekont no'})}
+   <div class="w cpafter"><span class="mu">Ödemeden sonra kalan</span><b id="cpLeft">${TL(owed/100)}</b></div>
+   ${hist.length?`<div class="w"><div class="lb" style="margin-bottom:6px">Son ödemeler</div><div class="rows">${hist.map(t=>`<div class="r"><div class="main"><div class="t">${TL(t.amt)}</div><div class="s">${fdate(t.d)}${t.by?', '+E(pname2(t.by)):''}</div></div></div>`).join('')}</div></div>`:''}</div>`,
+  onSubmit(f){
+   const amt=r2(f.amt),left0=partnerOwedK(pa);if(!need(amt>0,'Ödenen tutarı yazın.','amt'))return false;
+   if(!need(kr(amt)<=left0,'Kalan borcumuz '+TL(left0/100)+'. Daha fazla tutar girilemez.','amt'))return false;
+   const extra=[f.method&&f.method!=='Nakit'?f.method:'',String(f.pnote||'').trim()].filter(Boolean).join(', ');
+   S.tx.push({id:uid(),d:f.date||td(),t:'gider',amt,desc:'Partner ödemesi: '+pa.name+(extra?' ('+extra+')':''),pa:pa.id,by:myUid});
+   logAct(pa.name+' partnerine '+TL(amt)+' ödedi');upd();
+   const left=(left0-kr(amt))/100;toast(TL(amt)+' ödendi, kasadan düşüldü. '+(left>0.004?'Kalan: '+TL(left)+'.':'Hesap kapandı.'))}});
+ const draw=()=>{const v=Math.max(0,N(V('f_amt'))),left=(owed-kr(v))/100;$('#cpLeft').textContent=left<-0.004?'Fazla: '+TL(-left):TL(Math.max(0,left));$('#cpLeft').className=left<-0.004?'bad':left<=0.004&&v>0?'ok':''};
+ $('#dBody').oninput=e=>{if(e.target.id==='f_amt')draw()};draw();
+}
 function formPartnerSales(id,per){
  const pa=byId(partners(),id);if(!pa)return;per=per||UI.psPer||'all';const ms=partnerMonths(pa);if(per!=='all'&&!ms.includes(per))per='all';UI.psPer=per;
- const {rows,tot,kinds}=partnerSales(pa,per),mx=Math.max(...rows.map(r=>r.sold),1),os=partnerOrders(pa),due=os.reduce((a,o)=>a+Math.max(0,odue(o)),0);
+ const {rows,tot,kinds}=partnerSales(pa,per),mx=Math.max(...rows.map(r=>r.sold),1),os=partnerOrders(pa),owed=partnerOwedK(pa);
  const monthRows=ms.slice(0,12).map(k=>({k,...partnerSales(pa,k).tot}));
  openDrawer({title:pa.name+' · Satışlar',sub:'Hangi üründen kaç adet aldı, kaçını sattı, ne tutarda.',wide:true,
-  extra:due>0.004?`<div class="qtot"><small>Kalan borç</small><b class="bad">${TL(due)}</b></div><button type="button" class="btn s" data-act="cusPay" data-id="${E(pa.name)}">${IC.cash}Ödeme al</button>`:'',
+  extra:owed>0.5?`<div class="qtot"><small>Kalan borcumuz</small><b class="bad">${TL(owed/100)}</b></div><button type="button" class="btn s" data-act="paPay" data-id="${E(pa.id)}">${IC.cash}Ödeme yap</button>`:owed<-0.5?`<div class="qtot"><small>Partnerin borcu</small><b class="bad">${TL(-owed/100)}</b></div>`:'',
   body:`<div class="pptools"><select class="inp" id="psPer" aria-label="Dönem" style="max-width:220px"><option value="all"${per==='all'?' selected':''}>Tüm zamanlar</option>${ms.map(k=>`<option value="${k}"${k===per?' selected':''}>${mlabel(k)}</option>`).join('')}</select><span class="mu" style="font-size:13px">${per==='all'?'Bugüne kadar':mlabel(per)+' içinde'} · ${fg(kinds)} çeşit ürün</span></div>
-   <div class="cpsum k4" style="margin-bottom:14px"><div><small>Aldığı</small><b>${fg(tot.taken)} adet</b></div><div><small>Sattığı</small><b>${fg(tot.sold)} adet</b></div><div class="kk"><small>Elinde (konsinye)</small><b>${fg(tot.at)} adet</b></div><div><small>Satış tutarı (size)</small><b>${TL(tot.amt)}</b></div></div>
-   ${tot.catK?`<div class="cpsum" style="margin-bottom:14px"><div><small>Katalog fiyatıyla satış</small><b>${TL(tot.catK/100)}</b></div><div><small>Size ödeyeceği</small><b>${TL(tot.amt)}</b></div><div><small>Partnerin kazancı</small><b class="${tot.earnK<0?'bad':'ok'}">${TL(tot.earnK/100)} <span class="mu" style="font-size:12px;font-weight:500">%${Math.round(tot.earnK*100/tot.catK)}</span></b></div></div>`:''}
-   ${tot.end>0.004?`<p class="note" style="margin:-4px 0 14px">Katalogdan son müşterilere ${TL(tot.end)} satış yaptı; bu satışların size tutarı ${TL(os.filter(o=>o.source==='partner'&&(per==='all'||String(o.date).startsWith(per))).reduce((a,o)=>a+otot(o),0))}.</p>`:''}
+   <div class="cpsum k4" style="margin-bottom:14px"><div><small>Aldığı</small><b>${fg(tot.taken)} adet</b></div><div><small>Sattığı</small><b>${fg(tot.sold)} adet</b></div><div class="kk"><small>Elinde (konsinye)</small><b>${fg(tot.at)} adet</b></div><div><small>Bizim fiyatımızla</small><b>${TL(tot.amt)}</b></div></div>
+   ${tot.catK?`<div class="cpsum" style="margin-bottom:14px"><div><small>Kasamıza giren (katalog fiyatı)</small><b>${TL(tot.catK/100)}</b></div><div><small>Ödediğimiz (tüm zamanlar)</small><b>${TL(partnerPaidK(pa)/100)}</b></div><div><small>Partnerin kazancı</small><b class="${tot.earnK<0?'bad':'ok'}">${TL(tot.earnK/100)} <span class="mu" style="font-size:12px;font-weight:500">%${Math.round(tot.earnK*100/tot.catK)}</span></b></div></div>`:''}
+   ${tot.end>0.004?`<p class="note" style="margin:-4px 0 14px">Katalogdan son müşterilere ${TL(tot.end)} satış yaptı; bu tutar kasamıza girer.</p>`:''}
    ${rows.length?`<div class="mwrap" style="margin-top:0"><table class="mtab"><thead><tr><th>Ürün</th><th>Aldığı</th><th>Sattığı</th><th>İade</th><th>Elinde</th><th>Tutar</th><th>Katalogla</th><th>Kazancı</th></tr></thead><tbody>${rows.map(r=>`<tr><td style="white-space:normal">${E(niceName(pname(r.prod)))}</td><td>${fg(r.taken)}</td><td><div class="qb">${bar(r.sold,mx)}<b>${fg(r.sold)}</b></div></td><td class="${r.ret?'':'z'}">${fg(r.ret)}</td><td class="${r.at?'':'z'}" style="${r.at?'color:#F5B544;font-weight:700':''}">${fg(r.at)}</td><td>${TL(r.amt)}</td><td>${TL(r.catK/100)}</td><td class="${r.earnK<0?'bad':''}">${TL(r.earnK/100)}</td></tr>`).join('')}</tbody>
     <tfoot><tr><td>Toplam</td><td>${fg(tot.taken)}</td><td>${fg(tot.sold)}</td><td>${fg(tot.ret)}</td><td>${fg(tot.at)}</td><td>${TL(tot.amt)}</td><td>${TL(tot.catK/100)}</td><td>${TL(tot.earnK/100)}</td></tr></tfoot></table></div>`:empty(per==='all'?'Bu partnerin henüz siparişi yok':'Bu dönemde hareket yok')}
    ${monthRows.length>1&&per==='all'?`<div class="lb" style="margin:18px 0 6px">Aylara göre</div><div class="mwrap" style="margin-top:0"><table class="mtab"><thead><tr><th>Ay</th><th>Aldığı</th><th>Sattığı</th><th>Tutar</th><th>Katalogla</th><th>Kazancı</th></tr></thead><tbody>${monthRows.map(m=>`<tr><td>${mlabel(m.k)}</td><td>${fg(m.taken)}</td><td><b>${fg(m.sold)}</b></td><td>${TL(m.amt)}</td><td>${TL(m.catK/100)}</td><td>${TL(m.earnK/100)}</td></tr>`).join('')}</tbody></table></div>`:''}
-   <p class="note" style="margin:14px 0 0">Konsinye ürünler, "Konsinye hesap" ile satıldı olarak işlendiği ayda satılmış sayılır. Elinde: şu an partnerde duran konsinye ürün. Katalogla: sattığı adet × katalog fiyatı (partner kataloğundaki satış fiyatı, yoksa liste fiyatı). Kazancı: katalog fiyatı ile size verdiği fiyat arasındaki fark.</p>`});
+   <p class="note" style="margin:14px 0 0">Konsinye ürünler, "Konsinye hesap" ile satıldı olarak işlendiği ayda satılmış sayılır. Elinde: şu an partnerde duran konsinye ürün. Katalogla: sattığı adet × katalog fiyatı (partner kataloğundaki satış fiyatı, yoksa liste fiyatı). Kazancı: katalog fiyatı ile bizim ona verdiğimiz fiyat arasındaki fark; bunu \"Ödeme yap\" ile partnere öderiz, tutar kasadan düşer.</p>`});
  $('#psPer').addEventListener('change',e=>formPartnerSales(id,e.target.value));
 }
 
@@ -2086,7 +2124,7 @@ async function backup(){if(await save2('atolye-defteri-yedek-'+td()+'.json',JSON
 const cell=v=>{v=typeof v==='number'?String(v).replace('.',','):String(v??'');if(/^[=+\-@]/.test(v))v="'"+v;return '"'+v.replace(/"/g,'""')+'"'};
 async function csv(k){let h,rows;
  if(k==='ord'){h=['Tarih','Müşteri','Telefon','Ürün','Adet','Birim fiyat','Toplam','Ödenen','Kalan','Durum','Kaynak','Sipariş kodu','Konsinye','Satılan','İade','Müşteride'];rows=S.ord.map(o=>[o.date||'',o.cust,o.phone||'',pname(o.prod),N(o.qty),N(o.price),otot(o),N(o.paid),orem(o),o.st,o.source==='catalog'?'Katalog':o.source==='partner'?'Partner kataloğu ('+(o.endCust||'')+')':'Defter',o.orderGroup||'',o.kons?'Evet':'',o.kons?kSold(o):'',o.kons?kRet(o):'',o.kons?kAt(o):''])}
- else{h=['Tarih','Tür','Tutar','Açıklama'];rows=S.tx.slice().sort((a,b)=>String(a.d).localeCompare(String(b.d))).map(x=>[x.d,x.t,N(x.amt),x.desc])}
+ else{h=['Tarih','Tür','Tutar','Açıklama'];rows=TX().slice().sort((a,b)=>String(a.d).localeCompare(String(b.d))).map(x=>[x.d,x.t,N(x.amt),x.desc])}
  if(!rows.length)return toast('Aktarılacak kayıt yok.');
  if(await save2(k==='ord'?'siparisler.csv':'gelir-gider.csv','﻿'+[h,...rows].map(r=>r.map(cell).join(';')).join('\r\n'),'text/csv'))toast('Dosya indirildi.');
 }
@@ -2192,7 +2230,7 @@ const ACT={
  prCat:k=>{const b=$('#dBody');b.querySelectorAll('.pplist label').forEach(l=>{if(l.dataset.cat===k)l.querySelector('input').checked=true});b.onchange&&b.onchange()},
  prNone:()=>{const b=$('#dBody');b.querySelectorAll('.pplist input').forEach(i=>i.checked=false);b.onchange&&b.onchange()},
  calPromo:()=>{closeDrawer();location.hash='#indirim'},
- newPartner:()=>formPartner(),paSales:id=>formPartnerSales(id),paCat:id=>formPartnerCatalog(id),
+ newPartner:()=>formPartner(),paSales:id=>formPartnerSales(id),paPay:id=>formPartnerPay(id),paCat:id=>formPartnerCatalog(id),
  paCatCopy:id=>{const pa=byId(partners(),id);if(pa)copyText(partnerLink(pa),'Partner katalog bağlantısı kopyalandı.')},
  paCatShare:id=>{const pa=byId(partners(),id);if(!pa)return;const url=partnerLink(pa);navigator.share({title:pa.name+' ürün kataloğu',text:pa.name+' ürün kataloğu, buradan sipariş verebilirsiniz:',url}).catch(e=>{if(e&&e.name!=='AbortError')copyText(url,'Partner katalog bağlantısı kopyalandı.')})},
  paCatToggle:id=>{const pa=byId(partners(),id);if(!pa)return;if(pa.catOff)delete pa.catOff;else pa.catOff=true;logAct(pa.name+' kataloğunu '+(pa.catOff?'kapattı':'açtı'));upd();formPartnerCatalog(id);toast(pa.catOff?'Katalog kapatıldı.':'Katalog açıldı.')},
